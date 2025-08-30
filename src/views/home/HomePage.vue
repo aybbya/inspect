@@ -230,6 +230,7 @@ const batchDelete = useTask(async () => {
     checkedRowKeys.value.map((k) => snapshotStorage.removeItem(k)),
   );
   await updateSnapshots();
+  
 });
 const batchDownloadImage = useTask(async () => {
   await batchImageDownloadZip(await checkedSnapshots());

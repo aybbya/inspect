@@ -157,11 +157,13 @@ watch(el, async () => {
   if (!el.value) {
     return;
   }
+  console.log(treeGraphData.value);
+  
   const graph = new Graph({
     container: el.value,
     data: treeGraphData.value,
     autoFit: 'view',
-    padding: [24, 48],
+    padding: [24, 408],
     animation: false,
     node: {
       type(d) {

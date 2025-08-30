@@ -13,6 +13,7 @@ import { copy, delay } from '@/utils/others';
 import type { TreeInst } from 'naive-ui';
 import type { HTMLAttributes, ShallowRef } from 'vue';
 import { useSnapshotStore } from './snapshot';
+import { NDropdown } from 'naive-ui';
 
 const router = useRouter();
 
@@ -20,6 +21,13 @@ const snapshotStore = useSnapshotStore();
 const { updateFocusNode, focusNode, focusTime } = snapshotStore;
 const snapshot = snapshotStore.snapshot as ShallowRef<Snapshot>;
 const rootNode = snapshotStore.rootNode as ShallowRef<RawNode>;
+addNodePaths(rootNode.value)
+
+// 右键菜单状态
+const showContextMenu = ref(false);
+const contextMenuOptions = ref<Array<{ label: string; key: string }>>([]);
+const contextMenuPosition = ref({ x: 0, y: 0 });
+const contextMenuNode = ref<RawNode | null>(null);
 
 let lastClickId = Number.NaN;
 const expandedKeys = shallowRef<number[]>([]);
@@ -31,11 +39,9 @@ watch([() => focusNode.value, () => focusTime.value], async () => {
     await delay(300);
     if (key === focusNode.value?.id) {
       if (lastClickId === key) {
-        // 当点击节点树中的节点时, 不滚动
         lastClickId = Number.NaN;
         return;
       }
-      // NTree 被 virtualScroll 包裹后, treeRef.value?.scrollTo 无效, 使用 scrollIntoView
       const item = document.querySelector<HTMLElement>(
         `[data-node-id="${key}"]`,
       );
@@ -62,11 +68,77 @@ watch([() => focusNode.value, () => focusTime.value], async () => {
   expandedKeys.value = [...s];
 });
 
+/**
+ * 为树形结构节点添加路径（如 android.widget.FrameLayout[1]/android.widget.LinearLayout[1]）
+ * @param {Object} node 当前节点
+ * @param {string} parentPath 父节点的路径（根节点传空字符串）
+ * @param {number} indexInParent 当前节点在父节点children中的索引（0-based）
+ */
+function addNodePaths(node, parentPath = '', indexInParent = 0) {
+  // 1. 获取当前节点的类型（从attr.name中提取）
+  const nodeName = node.attr?.name || 'Unknown';
+  
+  // 2. 计算当前节点的索引（1-based，符合示例格式）
+  const currentIndex = parentPath ? indexInParent + 1 : 1;
+  
+  // 3. 构造当前节点的路径
+  const currentPath = parentPath 
+    ? `${parentPath}/${nodeName}[${currentIndex}]` 
+    : `${nodeName}[${currentIndex}]`;
+  
+  // 4. 给节点添加path属性
+  node.path = currentPath;
+  
+  // 5. 递归处理子节点（如果有）
+  if (node.children && Array.isArray(node.children)) {
+    node.children.forEach((child, i) => {
+      addNodePaths(child, currentPath, i); // 传递当前路径和子节点索引（0-based）
+    });
+  }
+}
+
+
 const treeRef = shallowRef<TreeInst>();
 
 const treeFilter = (pattern: string, node: RawNode) => {
   return node.id === focusNode.value?.id;
 };
+
+// 处理节点右键事件
+const handleNodeContextMenu = (e: MouseEvent, node: RawNode) => {
+  e.preventDefault();
+  contextMenuNode.value = node;
+  contextMenuPosition.value = { x: e.clientX, y: e.clientY };
+  
+  contextMenuOptions.value = [
+    { label: '复制节点ID', key: 'copyId' },
+    { label: '复制节点文本', key: 'copyText' },
+    { label: '复制节点全部路径', key: 'copyProps' },
+  ];
+  
+  showContextMenu.value = true;
+};
+
+// 处理菜单选择
+const handleContextMenuSelect = (key: string) => {
+  if (!contextMenuNode.value) return;
+  
+  switch (key) {
+    case 'copyId':
+      copy(String(contextMenuNode.value.id));
+      break;
+    case 'copyText':
+      copy(contextMenuNode.value.text || '');
+      break;
+    case 'copyProps':
+      console.log(contextMenuNode.value);
+      copy(contextMenuNode.value.path || '');
+      break;
+  }
+  
+  showContextMenu.value = false;
+};
+
 const treeNodeProps = (info: {
   option: RawNode;
 }): HTMLAttributes & Record<string, unknown> => {
@@ -75,6 +147,10 @@ const treeNodeProps = (info: {
     onClick: () => {
       lastClickId = info.option.id;
       updateFocusNode(info.option);
+    },
+    onContextmenu: (e: MouseEvent) => {
+      e.preventDefault();
+      handleNodeContextMenu(e, info.option);
     },
     style: {
       '--n-node-text-color': style.color,
@@ -236,5 +312,16 @@ const gkdVersionName = computed(() => {
         :renderLabel="(renderLabel as any)"
       />
     </NScrollbar>
+    
+    <!-- 右键菜单 -->
+    <NDropdown
+      :show="showContextMenu"
+      :options="contextMenuOptions"
+      :x="contextMenuPosition.x"
+      :y="contextMenuPosition.y"
+      placement="bottom-start"
+      @clickoutside="showContextMenu = false"
+      @select="handleContextMenuSelect"
+    />
   </div>
 </template>
